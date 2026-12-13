@@ -230,7 +230,9 @@ final class Sync {
 	 * Directories become entries keyed by their path with the README (when
 	 * present) as their content source; `.md` files become entries of their
 	 * own. A README at the base path itself is skipped — the configured root
-	 * page is the human-owned front door.
+	 * page is the human-owned front door. A directory with no `.md` file
+	 * anywhere beneath it (an images folder, say) is skipped too, so it does
+	 * not show up as a blank page.
 	 *
 	 * @since 0.1.0
 	 *
@@ -240,9 +242,10 @@ final class Sync {
 	 * @return array Map of repo path => {type, sha, parent, content_path}, parents first.
 	 */
 	private static function collect_sources( $tree, $base ) {
-		$prefix  = '' === $base ? '' : $base . '/';
-		$sources = array();
-		$readmes = array();
+		$prefix   = '' === $base ? '' : $base . '/';
+		$sources  = array();
+		$readmes  = array();
+		$has_docs = array();
 
 		foreach ( $tree as $entry ) {
 			$path = isset( $entry['path'] ) ? (string) $entry['path'] : '';
@@ -265,6 +268,11 @@ final class Sync {
 
 			if ( 'blob' !== $type || ! preg_match( '/\.md$/i', $path ) ) {
 				continue;
+			}
+
+			// Every directory above a Markdown file has something to show.
+			for ( $dir = dirname( $path ); '.' !== $dir && $dir !== $base; $dir = dirname( $dir ) ) {
+				$has_docs[ $dir ] = true;
 			}
 
 			if ( preg_match( '#(^|/)readme\.md$#i', $path ) ) {
@@ -294,6 +302,13 @@ final class Sync {
 			if ( isset( $sources[ $dir ] ) ) {
 				$sources[ $dir ]['sha']          = $readme['sha'];
 				$sources[ $dir ]['content_path'] = $readme['path'];
+			}
+		}
+
+		// Drop directories with no Markdown beneath them, so they get no blank page.
+		foreach ( $sources as $path => $source ) {
+			if ( 'dir' === $source['type'] && ! isset( $has_docs[ $path ] ) ) {
+				unset( $sources[ $path ] );
 			}
 		}
 
